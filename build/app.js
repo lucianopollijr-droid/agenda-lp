@@ -42,6 +42,7 @@ E.extra  = E.extra  || [];
 E.esp    = E.esp    || {};   /* {slug:{m:'nota',feito:bool,d:''}} */
 E.espExtra = E.espExtra || [];
 E.foco = E.foco || {};
+E.evt    = E.evt    || {};   /* {chave-do-evento:{s:'feito',d:''}} compromisso que ele ja fez */
 E.notes  = E.notes  || [];
 E.ts     = E.ts     || 0;
 
@@ -52,7 +53,7 @@ try {
   if(mir && mir.ts > E.ts && mir.dia === D.dia) E = mir;
 } catch(e){}
 
-var S = { tab:'hoje', pushing:null, pushPrazo:null, tratPrazo:null, anding:null, espando:null, esperandoT:null, open:null, dResto:false, dFora:false, dRot:false, status:'boot' };
+var S = { tab:'hoje', pushing:null, pushPrazo:null, tratPrazo:null, anding:null, espando:null, esperandoT:null, open:null, dResto:false, dFora:false, dRot:false, dEvF:false, status:'boot' };
 var BASE = D.dia, BD = parse(BASE);
 
 /* ---------- gravacao ---------- */
@@ -217,6 +218,8 @@ function header(){
   paintStatus();
 }
 
+function evKey(e){ return 'ev-'+slug(e.data+'-'+e.titulo); }
+function evFeito(e){ var x=E.evt[evKey(e)]; return !!(x && x.s==='feito'); }
 function evOf(i){ return D.eventos.filter(function(e){return e.data===i;}).sort(function(a,b){return String(a.hora).localeCompare(String(b.hora));}); }
 
 /* ---------- aba hoje ---------- */
@@ -307,6 +310,8 @@ function linhaFora(lista, tipo){
 function viewHoje(){
   var now=new Date(), today=iso(now), mn=now.getHours()*60+now.getMinutes();
   var evs=evOf(BASE), dl=deadlines(false), myAll=myList();
+  var evsFeitos=evs.filter(function(e){return evFeito(e);});
+  var evsAbertos=evs.filter(function(e){return !evFeito(e);});
   myAll.forEach(function(t,i){ t.__extra = i >= D.minhas.length; });
   var adiadas=[], agendadas=[], fupsDepois=[], andamento=[], fups=[], my=[], rotinas=[];
   myAll.forEach(function(t){
@@ -350,9 +355,9 @@ function viewHoje(){
   var fupAbertos=fups.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
   var acompAbertos=D.acomp.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
 
-  var next=evs.filter(function(e){return BASE!==today||toMin(e.hora)>=mn;})[0], nlabel='Próximo', ncount='';
+  var next=evsAbertos.filter(function(e){return BASE!==today||toMin(e.hora)>=mn;})[0], nlabel='Próximo', ncount='';
   if(!next){
-    var later=D.eventos.filter(function(e){return e.data>BASE;}).sort(function(a,b){return (a.data+a.hora).localeCompare(b.data+b.hora);});
+    var later=D.eventos.filter(function(e){return e.data>BASE && !evFeito(e);}).sort(function(a,b){return (a.data+a.hora).localeCompare(b.data+b.hora);});
     next=later[0]; if(next) nlabel='Próximo · '+fmtDay(next.data);
   }
   if(next && next.data===today){
@@ -377,20 +382,27 @@ function viewHoje(){
     '<div class="track"><div class="fill" style="width:'+pct+'%"></div></div></div>';
 
   h+='<div class="block"><div class="shead"><h2>Agenda de hoje</h2></div>';
-  if(!evs.length){
-    var prox=D.eventos.filter(function(e){return e.data>BASE;}).sort(function(a,b){return (a.data+a.hora).localeCompare(b.data+b.hora);})[0];
-    h+='<div class="empty">Nada marcado para hoje.'+(prox?' Próximo compromisso: '+esc(prox.titulo)+' · '+esc(fmtDay(prox.data))+(prox.hora?' '+esc(prox.hora):''):'')+'</div>';
+  if(!evsAbertos.length){
+    var prox=D.eventos.filter(function(e){return e.data>BASE && !evFeito(e);}).sort(function(a,b){return (a.data+a.hora).localeCompare(b.data+b.hora);})[0];
+    h+='<div class="empty">'+(evsFeitos.length?'Nada mais marcado para hoje, você já fez '+(evsFeitos.length===1?'o compromisso do dia':'os '+evsFeitos.length+' compromissos do dia')+'.':'Nada marcado para hoje.')+
+      (prox?' Próximo compromisso: '+esc(prox.titulo)+' · '+esc(fmtDay(prox.data))+(prox.hora?' '+esc(prox.hora):''):'')+'</div>';
   }
-  evs.forEach(function(e){
+  function linhaEvento(e, feito){
     var c=cat(e.categoria), past=(BASE===today&&toMin(e.hora)<mn);
-    var esl='ev-'+slug(e.data+'-'+e.titulo), eopen=(S.open===esl);
-    h+='<div class="row"><div class="rtime"'+(past?' style="color:var(--faint)"':'')+'>'+esc(e.hora||'—')+'</div><div>'+
-      '<div class="rhead"'+(e.detalhe?' data-expand="'+esl+'"':'')+'>'+
-        '<div class="rtitle">'+esc(e.titulo)+'</div>'+
-        (e.detalhe?'<span class="cchev'+(eopen?' open':'')+'">›</span>':'')+'</div>'+
-      (e.detalhe&&eopen?'<div class="rsub">'+esc(e.detalhe)+'</div>':'')+
+    var esl=evKey(e), eopen=(S.open===esl);
+    return '<div class="row"><div class="rtime"'+(past||feito?' style="color:var(--faint)"':'')+'>'+esc(e.hora||'—')+'</div><div>'+
+      '<div class="rhead" data-expand="'+esl+'">'+
+        '<div class="rtitle"'+(feito?' style="text-decoration:line-through;color:var(--faint)"':'')+'>'+esc(e.titulo)+'</div>'+
+        '<span class="cchev'+(eopen?' open':'')+'">›</span></div>'+
+      (eopen?(e.detalhe?'<div class="rsub">'+esc(e.detalhe)+'</div>':'')+
+        '<div class="tmeta"><button class="ghost" data-evok="'+esl+'">'+(feito?'não fiz, devolver para o dia':'já fiz, pode sumir')+'</button></div>':'')+
       '<div class="catline"><span class="dot" style="background:'+c[1]+'"></span><span class="catlabel" style="color:'+c[1]+'">'+c[0]+'</span></div></div></div>';
-  });
+  }
+  evsAbertos.forEach(function(e){ h+=linhaEvento(e,false); });
+  if(evsFeitos.length){
+    h+='<button class="drawerhead" data-drawer="evf">'+(S.dEvF?'▾  Esconder '+(evsFeitos.length===1?'o compromisso já feito':'os '+evsFeitos.length+' já feitos'):'▸  '+(evsFeitos.length===1?'1 compromisso já feito':evsFeitos.length+' compromissos já feitos'))+'</button>';
+    if(S.dEvF) evsFeitos.forEach(function(e){ h+=linhaEvento(e,true); });
+  }
   h+='</div>';
 
   var pzTrat=dl.filter(function(d){return d.tratando;});
@@ -398,25 +410,35 @@ function viewHoje(){
   var conteudoDl=dl.filter(function(d){return !d.tratando && d.conteudo && d.sort<=7;});
   criticas=criticas.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
   critAnd=critAnd.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
-  /* FOCO DO DIA + resto recolhido (concluídas nunca ocupam vaga do foco) */
+  /* FOCO DO DIA + resto recolhido.
+     Se ELE marcou foco, a lista e dele e eu NAO acrescento nada, nem quando ele conclui tudo:
+     concluir item do foco nao abre vaga. So completo ate 6 quando nao ha marcacao nenhuma dele. */
   var myAbertas=my.filter(function(t){return stateOf(t.titulo)!=='feito';});
-  var focoList=myAbertas.filter(function(t){return E.foco[slug(t.titulo)]===true;});
+  var focoList=my.filter(function(t){return E.foco[slug(t.titulo)]===true;});
   var manual=focoList.length>0;
-  myAbertas.forEach(function(t){
-    var f=E.foco[slug(t.titulo)];
-    if(f===true || f===false) return;
-    if(t.foco && focoList.indexOf(t)<0) focoList.push(t);
+  if(!manual){
+    myAbertas.forEach(function(t){
+      var f=E.foco[slug(t.titulo)];
+      if(f===true || f===false) return;
+      if(t.foco && focoList.indexOf(t)<0) focoList.push(t);
+    });
+    myAbertas.forEach(function(t){
+      if(E.foco[slug(t.titulo)]===false) return;
+      if(focoList.indexOf(t)<0 && focoList.length<6) focoList.push(t);
+    });
+  }
+  /* concluidas dele descem para o fim do bloco, sem sair dele */
+  focoList=focoList.slice().sort(function(a,b){
+    return (stateOf(a.titulo)==='feito'?1:0)-(stateOf(b.titulo)==='feito'?1:0);
   });
-  myAbertas.forEach(function(t){
-    if(E.foco[slug(t.titulo)]===false) return;
-    if(focoList.indexOf(t)<0 && focoList.length<6) focoList.push(t);
-  });
+  var focoAbertas=focoList.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
   var restoList=my.filter(function(t){return focoList.indexOf(t)<0;});
 
   h+='<div class="block foco"><div class="shead"><span class="tick"></span><h2>Foco do dia</h2></div>'+
-    '<div class="empty" style="padding-bottom:4px">A única coisa. O que mais rende hoje, dentro do que cabe no dia'+(manual?' — o que você marcou vem primeiro, e eu completo com o que sugeri.':'; sem marcação sua, eu preencho pela prioridade.')+'</div>';
+    '<div class="empty" style="padding-bottom:4px">A única coisa. O que mais rende hoje, dentro do que cabe no dia'+(manual?'. A lista é sua, eu não acrescento nada nela.':'; sem marcação sua, eu preencho pela prioridade.')+'</div>';
   if(!focoList.length) h+='<div class="empty">Sem tarefas para hoje.</div>';
   focoList.forEach(function(t){ h+=taskRowC(t,amanha); });
+  if(manual && !focoAbertas) h+='<div class="empty" style="padding-top:6px">Foco de hoje fechado. O que sobrou está nas outras tarefas, e eu não subo nada para cá sozinho.</div>';
   h+='<div class="addrow"><input class="addfield" id="newtask" placeholder="Nova tarefa e Enter"><button class="dark" id="addtask">Add</button></div>';
   if(restoList.length){
     h+='<button class="drawerhead" data-drawer="resto">'+(S.dResto?'▾  Esconder as outras '+restoList.length:'▸  Ver as outras '+restoList.length+' tarefas')+'</button>';
@@ -662,12 +684,18 @@ function prazoFromSlug(sl){
 }
 
 document.addEventListener('click', function(ev){
-  var el=ev.target.closest('[data-tab],[data-expand],[data-drawer],[data-toggle],[data-push],[data-pushsave],[data-and],[data-andsave],[data-del],[data-pzok],[data-pzmove],[data-pzsave],[data-pztrat],[data-pztratsave],[data-pzundo],[data-espok],[data-espnote],[data-espsave],[data-espdel],[data-esp],[data-esptsave],[data-espoff],[data-foco],[data-delnote],#addtask,#addesp,#savenote');
+  var el=ev.target.closest('[data-tab],[data-expand],[data-drawer],[data-toggle],[data-push],[data-pushsave],[data-and],[data-andsave],[data-del],[data-pzok],[data-pzmove],[data-pzsave],[data-pztrat],[data-pztratsave],[data-pzundo],[data-evok],[data-espok],[data-espnote],[data-espsave],[data-espdel],[data-esp],[data-esptsave],[data-espoff],[data-foco],[data-delnote],#addtask,#addesp,#savenote');
   if(!el) return;
   var t;
   if(el.dataset.tab){ S.tab=el.dataset.tab; render(); return; }
   if(el.dataset.expand){ S.open = (S.open===el.dataset.expand)?null:el.dataset.expand; S.pushing=null; S.anding=null; render(); return; }
-  if(el.dataset.drawer){ if(el.dataset.drawer==='resto') S.dResto=!S.dResto; else if(el.dataset.drawer==='rot') S.dRot=!S.dRot; else S.dFora=!S.dFora; render(); return; }
+  if(el.dataset.drawer){ if(el.dataset.drawer==='resto') S.dResto=!S.dResto; else if(el.dataset.drawer==='rot') S.dRot=!S.dRot; else if(el.dataset.drawer==='evf') S.dEvF=!S.dEvF; else S.dFora=!S.dFora; render(); return; }
+  if(el.dataset.evok){
+    var ek=el.dataset.evok;
+    if(E.evt[ek] && E.evt[ek].s==='feito') delete E.evt[ek];
+    else E.evt[ek]={s:'feito', d:iso(new Date())};
+    S.open=null; persist(); render(); return;
+  }
   if(el.dataset.toggle){
     t=titleFromSlug(el.dataset.toggle); if(!t) return;
     setMark(t, stateOf(t)==='feito'?'aberto':'feito'); return;
