@@ -383,8 +383,12 @@ function viewHoje(){
   }
   evs.forEach(function(e){
     var c=cat(e.categoria), past=(BASE===today&&toMin(e.hora)<mn);
+    var esl='ev-'+slug(e.data+'-'+e.titulo), eopen=(S.open===esl);
     h+='<div class="row"><div class="rtime"'+(past?' style="color:var(--faint)"':'')+'>'+esc(e.hora||'—')+'</div><div>'+
-      '<div class="rtitle">'+esc(e.titulo)+'</div>'+(e.detalhe?'<div class="rsub">'+esc(e.detalhe)+'</div>':'')+
+      '<div class="rhead"'+(e.detalhe?' data-expand="'+esl+'"':'')+'>'+
+        '<div class="rtitle">'+esc(e.titulo)+'</div>'+
+        (e.detalhe?'<span class="cchev'+(eopen?' open':'')+'">›</span>':'')+'</div>'+
+      (e.detalhe&&eopen?'<div class="rsub">'+esc(e.detalhe)+'</div>':'')+
       '<div class="catline"><span class="dot" style="background:'+c[1]+'"></span><span class="catlabel" style="color:'+c[1]+'">'+c[0]+'</span></div></div></div>';
   });
   h+='</div>';
@@ -394,6 +398,31 @@ function viewHoje(){
   var conteudoDl=dl.filter(function(d){return !d.tratando && d.conteudo && d.sort<=7;});
   criticas=criticas.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
   critAnd=critAnd.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
+  /* FOCO DO DIA + resto recolhido (concluídas nunca ocupam vaga do foco) */
+  var myAbertas=my.filter(function(t){return stateOf(t.titulo)!=='feito';});
+  var focoList=myAbertas.filter(function(t){return E.foco[slug(t.titulo)]===true;});
+  var manual=focoList.length>0;
+  myAbertas.forEach(function(t){
+    var f=E.foco[slug(t.titulo)];
+    if(f===true || f===false) return;
+    if(t.foco && focoList.indexOf(t)<0) focoList.push(t);
+  });
+  myAbertas.forEach(function(t){
+    if(E.foco[slug(t.titulo)]===false) return;
+    if(focoList.indexOf(t)<0 && focoList.length<6) focoList.push(t);
+  });
+  var restoList=my.filter(function(t){return focoList.indexOf(t)<0;});
+
+  h+='<div class="block foco"><div class="shead"><span class="tick"></span><h2>Foco do dia</h2></div>'+
+    '<div class="empty" style="padding-bottom:4px">A única coisa. O que mais rende hoje, dentro do que cabe no dia'+(manual?' — o que você marcou vem primeiro, e eu completo com o que sugeri.':'; sem marcação sua, eu preencho pela prioridade.')+'</div>';
+  if(!focoList.length) h+='<div class="empty">Sem tarefas para hoje.</div>';
+  focoList.forEach(function(t){ h+=taskRowC(t,amanha); });
+  h+='<div class="addrow"><input class="addfield" id="newtask" placeholder="Nova tarefa e Enter"><button class="dark" id="addtask">Add</button></div>';
+  if(restoList.length){
+    h+='<button class="drawerhead" data-drawer="resto">'+(S.dResto?'▾  Esconder as outras '+restoList.length:'▸  Ver as outras '+restoList.length+' tarefas')+'</button>';
+    if(S.dResto) restoList.forEach(function(t){ h+=taskRowC(t,amanha); });
+  }
+
   if(urg.length||criticas.length||critAnd.length){
     h+='<div class="block needyou"><div class="shead"><span class="tick red"></span><h2>Precisa de você</h2></div>';
     criticas.forEach(function(t){ h+=taskRowC(t,amanha,'critica'); });
@@ -406,30 +435,6 @@ function viewHoje(){
     h+='</div>';
   }
 
-  /* FOCO DO DIA + resto recolhido (concluídas nunca ocupam vaga do foco) */
-  var myAbertas=my.filter(function(t){return stateOf(t.titulo)!=='feito';});
-  var focoList=myAbertas.filter(function(t){return E.foco[slug(t.titulo)]===true;});
-  var manual=focoList.length>0;
-  myAbertas.forEach(function(t){
-    var f=E.foco[slug(t.titulo)];
-    if(f===true || f===false) return;
-    if(!manual && t.foco && focoList.indexOf(t)<0) focoList.push(t);
-  });
-  myAbertas.forEach(function(t){
-    if(E.foco[slug(t.titulo)]===false) return;
-    if(focoList.indexOf(t)<0 && focoList.length<6) focoList.push(t);
-  });
-  var restoList=my.filter(function(t){return focoList.indexOf(t)<0;});
-
-  h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Foco do dia</h2></div>'+
-    '<div class="empty" style="padding-bottom:4px">O que faz sentido atacar hoje. Toque numa linha para abrir e use "pôr no foco" / "tirar do foco" para montar a lista do seu jeito'+(manual?' — hoje ela é sua, não minha.':'; sem marcação sua, eu preencho pela prioridade.')+'</div>';
-  if(!focoList.length) h+='<div class="empty">Sem tarefas para hoje.</div>';
-  focoList.forEach(function(t){ h+=taskRowC(t,amanha); });
-  h+='<div class="addrow"><input class="addfield" id="newtask" placeholder="Nova tarefa e Enter"><button class="dark" id="addtask">Add</button></div>';
-  if(restoList.length){
-    h+='<button class="drawerhead" data-drawer="resto">'+(S.dResto?'▾  Esconder as outras '+restoList.length:'▸  Ver as outras '+restoList.length+' tarefas')+'</button>';
-    if(S.dResto) restoList.forEach(function(t){ h+=taskRowC(t,amanha); });
-  }
   h+='</div>';
 
   if(fups.length){
@@ -516,18 +521,20 @@ function viewHoje(){
 
 function prazoRow(d,compacto){
   var sl=slug(d.titulo);
-  var h='<div class="nrow"><div class="nnum">'+d.num+'</div><div style="flex:1"><div class="ntl">'+
+  var psl='pz-'+sl, pop=(S.open===psl||S.pushPrazo===sl||S.tratPrazo===sl);
+  var h='<div class="nrow"><div class="nnum">'+d.num+'</div><div style="flex:1"><div class="ntl" data-expand="'+psl+'">'+
     '<span class="nt">'+esc(d.titulo)+'</span>'+
     '<span class="badge" style="border-color:'+d.color+';color:'+d.color+'">'+esc(d.badge)+'</span>'+
-    (d.movido?'<span class="badge" style="border-color:#8B8879;color:#8B8879">VOCÊ MOVEU</span>':'')+'</div>'+
-    '<div class="ntx">'+esc(d.sub)+'</div>'+
-    (d.motivo?'<div class="tmot">'+esc(d.motivo)+'</div>':'')+
-    '<div class="tmeta">'+
+    (d.movido?'<span class="badge" style="border-color:#8B8879;color:#8B8879">VOCÊ MOVEU</span>':'')+
+    '<span class="cchev'+(pop?' open':'')+'">\u203a</span></div>'+
+    (pop?'<div class="ntx">'+esc(d.sub)+'</div>':'')+
+    (pop&&d.motivo?'<div class="tmot">'+esc(d.motivo)+'</div>':'')+
+    (pop?'<div class="tmeta">':'<div style="display:none">')+
       '<button class="ghost" data-pzok="'+sl+'">resolvido</button>'+
       '<button class="ghost" data-pzmove="'+sl+'">mudar data</button>'+
       '<button class="ghost" data-pztrat="'+sl+'">'+(d.tratando?'voltar a cobrar':'em tratamento')+'</button>'+
     '</div>'+
-    (d.tratando&&d.tratmot?'<div class="tmot">Em tratamento · '+esc(d.tratmot)+'</div>':'')+
+    (pop&&d.tratando&&d.tratmot?'<div class="tmot">Em tratamento · '+esc(d.tratmot)+'</div>':'')+
     (S.pushPrazo===sl?'<div class="inline"><input class="field" id="pzmot" placeholder="O que aconteceu?">'+
       '<input class="field date" type="date" id="pzdate" value="'+esc(d.vence)+'">'+
       '<button class="gold" data-pzsave="'+sl+'">Ok</button></div>':'')+
