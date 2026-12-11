@@ -42,6 +42,7 @@ E.extra  = E.extra  || [];
 E.esp    = E.esp    || {};   /* {slug:{m:'nota',feito:bool,d:''}} */
 E.espExtra = E.espExtra || [];
 E.foco = E.foco || {};
+E.radar = E.radar || {};   /* {slug:true} tarefa que ele subiu para o bloco No radar */
 E.evt    = E.evt    || {};   /* {chave-do-evento:{s:'feito',d:''}} compromisso que ele ja fez */
 E.notes  = E.notes  || [];
 E.ts     = E.ts     || 0;
@@ -53,7 +54,7 @@ try {
   if(mir && mir.ts > E.ts && mir.dia === D.dia) E = mir;
 } catch(e){}
 
-var S = { tab:'hoje', pushing:null, pushPrazo:null, tratPrazo:null, anding:null, espando:null, esperandoT:null, open:null, dResto:false, dFora:false, dRot:false, dEvF:false, status:'boot' };
+var S = { tab:'hoje', pushing:null, pushPrazo:null, tratPrazo:null, anding:null, espando:null, esperandoT:null, open:null, dResto:false, dFora:false, dRot:false, dEvF:false, dFup:false, status:'boot' };
 var BASE = D.dia, BD = parse(BASE);
 
 /* ---------- gravacao ---------- */
@@ -245,7 +246,8 @@ function taskRow(t, amanha, ctx){
     (parado(m)?'<button class="ghost" data-esp="'+sl+'">mudar anotação</button>'+
        '<button class="ghost" data-espoff="'+sl+'">trazer para as tarefas</button>'
       :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>'+
-       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>')+
+       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
+       '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>')+
     (extra?'<button class="ghost" data-del="'+esc(t.titulo)+'">apagar</button>':'')+
     '</div>'+
     (S.pushing===sl?'<div class="inline"><input class="field" id="pushfield" placeholder="Por que ficou para depois?">'+
@@ -265,12 +267,23 @@ function taskRowC(t, amanha, ctx){
     : '<span class="cbox" data-toggle="'+sl+'"></span>';
   var tags='';
   if(ctx==='critica') tags+='<span class="cbadge red">'+esc(t.selo||'TRAVA UM PRAZO')+'</span>';
+  if(ctx==='radar') tags+='<span class="cbadge">no radar</span>';
   if(parado(m)) tags+='<span class="cbadge green">andamento</span>';
   else if(t.prio===1) tags+='<span class="cbadge red">alta</span>';
+  /* follow up mostra a data colada no nome, vermelha se passou, dourada se e hoje */
+  var dtf='';
+  if(t.tipo==='followup'){
+    var dq=t.__espera||t.quando||'';
+    if(dq){
+      var nd=Math.round((parse(dq)-BD)/86400000);
+      dtf='<span style="font:700 10.5px/1 var(--sans);letter-spacing:.06em;white-space:nowrap;margin-left:8px;color:'+
+        (nd<0?'#9A3A31':(nd===0?'#A9853F':'#8B8879'))+'">'+fmtBr(dq)+'</span>';
+    }
+  }
   var head='<div class="crow'+(open?' open':'')+'">'+mark+
     '<div class="cmain" data-expand="'+sl+'">'+
       '<div class="ctitle'+(st==='feito'?' done':'')+'"><span class="cdot" style="background:'+c[1]+'"></span>'+
-      esc(t.titulo)+(extra?' <span class="mine">sua</span>':'')+'</div>'+
+      esc(t.titulo)+dtf+(extra?' <span class="mine">sua</span>':'')+'</div>'+
       (tags?'<div class="cbadges">'+tags+'</div>':'')+
     '</div><span class="cchev'+(open?' open':'')+'" data-expand="'+sl+'">›</span></div>';
   if(!open) return '<div class="ci">'+head+'</div>';
@@ -284,7 +297,8 @@ function taskRowC(t, amanha, ctx){
     (parado(m)?'<button class="ghost" data-esp="'+sl+'">mudar anotação</button>'+
        '<button class="ghost" data-espoff="'+sl+'">trazer para as tarefas</button>'
       :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>'+
-       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>')+
+       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
+       '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>')+
     (extra?'<button class="ghost" data-del="'+esc(t.titulo)+'">apagar</button>':'')+
     '</div>'+
     (S.pushing===sl?'<div class="inline"><input class="field" id="pushfield" placeholder="Por que ficou para depois?">'+
@@ -408,61 +422,96 @@ function viewHoje(){
   var pzTrat=dl.filter(function(d){return d.tratando;});
   var urg=dl.filter(function(d){return !d.tratando && !d.conteudo && (d.sort<=7 || (d.aud && d.sort<=30));});
   var conteudoDl=dl.filter(function(d){return !d.tratando && d.conteudo && d.sort<=7;});
+  /* prazo que ele subiu para o foco sai dos outros blocos, para nao aparecer duas vezes */
+  var focoPz=dl.filter(function(d){return E.foco['pz-'+slug(d.titulo)]===true;});
+  var pzNoFoco={}; focoPz.forEach(function(d){ pzNoFoco[slug(d.titulo)]=1; });
+  pzTrat=pzTrat.filter(function(d){return !pzNoFoco[slug(d.titulo)];});
+  urg=urg.filter(function(d){return !pzNoFoco[slug(d.titulo)];});
   criticas=criticas.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
   critAnd=critAnd.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
   /* FOCO DO DIA + resto recolhido.
      Se ELE marcou foco, a lista e dele e eu NAO acrescento nada, nem quando ele conclui tudo:
      concluir item do foco nao abre vaga. So completo ate 6 quando nao ha marcacao nenhuma dele. */
-  var myAbertas=my.filter(function(t){return stateOf(t.titulo)!=='feito';});
-  var focoList=my.filter(function(t){return E.foco[slug(t.titulo)]===true;});
-  var manual=focoList.length>0;
-  if(!manual){
-    myAbertas.forEach(function(t){
-      var f=E.foco[slug(t.titulo)];
-      if(f===true || f===false) return;
-      if(t.foco && focoList.indexOf(t)<0) focoList.push(t);
-    });
-    myAbertas.forEach(function(t){
-      if(E.foco[slug(t.titulo)]===false) return;
-      if(focoList.indexOf(t)<0 && focoList.length<6) focoList.push(t);
-    });
-  }
+  /* O FOCO E SO DELE. Eu nunca acrescento nada, nem quando ele conclui tudo,
+     nem quando a lista esta vazia. O que sobe aqui e so o que ele marcou com
+     "por no foco", venha de onde vier: minhas tarefas, Precisa de voce,
+     follow ups ou acompanhamentos meus. */
+  var focoPool=my.concat(criticas).concat(critAnd).concat(fups).concat(rotinas);
+  var focoList=focoPool.filter(function(t){return E.foco[slug(t.titulo)]===true;});
+  var noFoco={};
+  focoList.forEach(function(t){ noFoco[slug(t.titulo)]=1; });
+  function foraDoFoco(t){ return !noFoco[slug(t.titulo)]; }
+  criticas=criticas.filter(foraDoFoco);
+  critAnd=critAnd.filter(foraDoFoco);
+  fups=fups.filter(foraDoFoco);
+  rotinas=rotinas.filter(foraDoFoco);
+  /* RADAR DELE: tarefa que ele quer a vista sem ser foco do dia. Sobe para "No radar"
+     sem selo de atraso e sai da lista de origem, para nao aparecer duas vezes. */
+  var radarList=my.concat(fups).concat(rotinas).filter(function(t){
+    return E.radar[slug(t.titulo)]===true && focoList.indexOf(t)<0;
+  });
+  var noRadar={}; radarList.forEach(function(t){ noRadar[slug(t.titulo)]=1; });
+  function foraDoRadar(t){ return !noRadar[slug(t.titulo)]; }
+  fups=fups.filter(foraDoRadar);
+  rotinas=rotinas.filter(foraDoRadar);
   /* concluidas dele descem para o fim do bloco, sem sair dele */
   focoList=focoList.slice().sort(function(a,b){
     return (stateOf(a.titulo)==='feito'?1:0)-(stateOf(b.titulo)==='feito'?1:0);
   });
   var focoAbertas=focoList.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
-  var restoList=my.filter(function(t){return focoList.indexOf(t)<0;});
+  var restoList=my.filter(function(t){return focoList.indexOf(t)<0 && radarList.indexOf(t)<0;});
 
   h+='<div class="block foco"><div class="shead"><span class="tick"></span><h2>Foco do dia</h2></div>'+
-    '<div class="empty" style="padding-bottom:4px">A única coisa. O que mais rende hoje, dentro do que cabe no dia'+(manual?'. A lista é sua, eu não acrescento nada nela.':'; sem marcação sua, eu preencho pela prioridade.')+'</div>';
-  if(!focoList.length) h+='<div class="empty">Sem tarefas para hoje.</div>';
-  focoList.forEach(function(t){ h+=taskRowC(t,amanha); });
-  if(manual && !focoAbertas) h+='<div class="empty" style="padding-top:6px">Foco de hoje fechado. O que sobrou está nas outras tarefas, e eu não subo nada para cá sozinho.</div>';
+    '<div class="empty" style="padding-bottom:4px">A única coisa. A lista é sua, eu não ponho nada aqui. Use o botão “pôr no foco” em qualquer tarefa, prazo ou follow up, de qualquer bloco da tela.</div>';
+  if(!focoList.length && !focoPz.length) h+='<div class="empty">Foco vazio. Suba para cá o que você quer fazer hoje.</div>';
+  focoPz.forEach(function(d){ h+=prazoRow(d,true); });
+  focoList.forEach(function(t){ h+=taskRowC(t,amanha,t.critico?'critica':null); });
+  if(focoList.length && !focoAbertas && !focoPz.length) h+='<div class="empty" style="padding-top:6px">Foco de hoje fechado. O que sobrou está nas outras tarefas, e eu não subo nada para cá sozinho.</div>';
   h+='<div class="addrow"><input class="addfield" id="newtask" placeholder="Nova tarefa e Enter"><button class="dark" id="addtask">Add</button></div>';
   if(restoList.length){
     h+='<button class="drawerhead" data-drawer="resto">'+(S.dResto?'▾  Esconder as outras '+restoList.length:'▸  Ver as outras '+restoList.length+' tarefas')+'</button>';
     if(S.dResto) restoList.forEach(function(t){ h+=taskRowC(t,amanha); });
   }
 
-  if(urg.length||criticas.length||critAnd.length){
-    h+='<div class="block needyou"><div class="shead"><span class="tick red"></span><h2>Precisa de você</h2></div>';
+  /* o antigo "Precisa de voce" virou DOIS blocos: o que aperta agora e o que esta chegando */
+  var urgAgora=urg.filter(function(d){return d.sort<=2;});
+  var urgDepois=urg.filter(function(d){return d.sort>2;});
+  if(urgAgora.length||criticas.length||critAnd.length||radarList.length){
+    h+='<div class="block needyou"><div class="shead"><span class="tick red"></span><h2>No radar</h2></div>'+
+      '<div class="empty" style="padding-bottom:4px">Atrasado, vence hoje ou amanhã, as peças suas que travam um prazo e o que você subiu para cá.</div>';
     criticas.forEach(function(t){ h+=taskRowC(t,amanha,'critica'); });
-    urg.forEach(function(d){ h+=prazoRow(d,true); });
+    radarList.forEach(function(t){ h+=taskRowC(t,amanha,'radar'); });
+    urgAgora.forEach(function(d){ h+=prazoRow(d,true); });
     if(critAnd.length){
       h+='<div class="subhead">Aqui, mas já em andamento</div>'+
-        '<div class="empty" style="padding-bottom:4px">Já começaram e não dependem de você agora — mas travam um prazo, então seguem à vista.</div>';
+        '<div class="empty" style="padding-bottom:4px">Já começaram e não dependem de você agora, mas travam um prazo, então seguem à vista.</div>';
       critAnd.forEach(function(t){ h+=taskRowC(t,amanha,'critica'); });
     }
+    h+='</div>';
+  }
+  if(urgDepois.length){
+    h+='<div class="block"><div class="shead"><span class="tick"></span><h2>O que vem aí</h2></div>'+
+      '<div class="empty" style="padding-bottom:4px">Prazos de até uma semana e audiências já marcadas, para você ver chegando.</div>';
+    urgDepois.forEach(function(d){ h+=prazoRow(d,true); });
     h+='</div>';
   }
 
   h+='</div>';
 
-  if(fups.length){
-    h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Follow ups de hoje</h2></div>'+
-      '<div class="empty" style="padding-bottom:4px">Só os que vencem hoje ou passaram da data.</div>';
-    fups.forEach(function(t){ h+=taskRowC(t,amanha); });
+  var fupAbertosL=fups.filter(function(t){return stateOf(t.titulo)!=='feito';});
+  if(fups.length||fupsDepois.length){
+    var rotuloFup=fupAbertosL.length+' follow up'+(fupAbertosL.length===1?'':'s')+' pendente'+(fupAbertosL.length===1?'':'s')+
+      (fupsDepois.length?' · '+fupsDepois.length+' a caminho':'');
+    h+='<div class="block"><button class="drawerhead big" data-drawer="fup">'+
+      (S.dFup?'▾  ':'▸  ')+rotuloFup+'</button>';
+    if(S.dFup){
+      h+='<div class="empty" style="padding-bottom:4px">A data ao lado do nome é a do retorno. Vermelha já passou, dourada é hoje.</div>';
+      fups.forEach(function(t){ h+=taskRowC(t,amanha,'fup'); });
+      if(fupsDepois.length){
+        h+='<div class="subhead">Ainda vão chegar</div>';
+        fupsDepois.forEach(function(t){ h+=taskRowC(t,amanha,'fup'); });
+      }
+    }
     h+='</div>';
   }
 
@@ -471,8 +520,8 @@ function viewHoje(){
   andamento.forEach(function(t){ jaMostrado[slug(t.titulo)]=1; });
   var espAbertos=esp.filter(function(x){return !espOf(x.titulo).feito && !jaMostrado[slug(x.titulo)];});
   var totalPar=pzTrat.length+andamento.length+espAbertos.length;
-  h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Em andamento · não pede nada de você agora</h2></div>'+
-    '<div class="empty" style="padding-bottom:4px">Assuntos que estão correndo e hoje não têm passo seu: ou já saíram da sua mão, ou dependem de outra pessoa. Não contam como tarefa aberta. Quando voltar a ter algo a fazer, toque em "trazer para as tarefas".</div>';
+  h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Em andamento</h2></div>'+
+    '<div class="empty" style="padding-bottom:4px">Não pede nada de você agora. São assuntos que estão correndo e hoje não têm passo seu, ou já saíram da sua mão, ou dependem de outra pessoa. Não contam como tarefa aberta. Quando voltar a ter algo a fazer, toque em "trazer para as tarefas".</div>';
   if(!totalPar) h+='<div class="empty">Nada parado no momento.</div>';
   pzTrat.forEach(function(d){ h+=prazoRow(d,true); });
   andamento.forEach(function(t){ h+=paradaRow(t); });
@@ -486,21 +535,20 @@ function viewHoje(){
 
   if(conteudoDl.length){
     h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Conteúdo da semana</h2></div>'+
-      '<div class="empty" style="padding-bottom:4px">Gravar, postar, foto, carrossel. Ficam fora de "Precisa de você" e fora da contagem de prazos — é rotina de marketing, não peça com prazo.</div>';
+      '<div class="empty" style="padding-bottom:4px">Gravar, postar, foto, carrossel. Ficam fora do radar e fora da contagem de prazos — é rotina de marketing, não peça com prazo.</div>';
     conteudoDl.forEach(function(d){ h+=prazoRow(d,true); });
     h+='</div>';
   }
 
   /* GAVETA: fora do radar de hoje */
-  var totalFora=adiadas.length+agendadas.length+fupsDepois.length;
+  var totalFora=adiadas.length+agendadas.length;
   if(totalFora){
     h+='<div class="block"><button class="drawerhead big" data-drawer="fora">'+
       (S.dFora?'▾  Fora do radar de hoje ('+totalFora+')':'▸  Fora do radar de hoje ('+totalFora+')')+'</button>';
     if(S.dFora){
-      h+='<div class="empty" style="padding-bottom:4px">Empurradas, presas a uma data e follow ups guardados. Voltam sozinhas no dia.</div>';
+      h+='<div class="empty" style="padding-bottom:4px">Empurradas e presas a uma data. Voltam sozinhas no dia. Os follow ups guardados ficam na gaveta de follow ups.</div>';
       if(adiadas.length){ h+='<div class="subhead">Voltam depois</div>'+linhaFora(adiadas,'adiada'); }
       if(agendadas.length){ h+='<div class="subhead">Presas a uma data</div>'+linhaFora(agendadas,'agendada'); }
-      if(fupsDepois.length){ h+='<div class="subhead">Follow ups guardados</div>'+linhaFora(fupsDepois,'fup'); }
     }
     h+='</div>';
   }
@@ -555,6 +603,7 @@ function prazoRow(d,compacto){
       '<button class="ghost" data-pzok="'+sl+'">resolvido</button>'+
       '<button class="ghost" data-pzmove="'+sl+'">mudar data</button>'+
       '<button class="ghost" data-pztrat="'+sl+'">'+(d.tratando?'voltar a cobrar':'em tratamento')+'</button>'+
+      '<button class="ghost" data-foco="pz-'+sl+'">'+(E.foco['pz-'+sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
     '</div>'+
     (pop&&d.tratando&&d.tratmot?'<div class="tmot">Em tratamento · '+esc(d.tratmot)+'</div>':'')+
     (S.pushPrazo===sl?'<div class="inline"><input class="field" id="pzmot" placeholder="O que aconteceu?">'+
@@ -689,7 +738,7 @@ document.addEventListener('click', function(ev){
   var t;
   if(el.dataset.tab){ S.tab=el.dataset.tab; render(); return; }
   if(el.dataset.expand){ S.open = (S.open===el.dataset.expand)?null:el.dataset.expand; S.pushing=null; S.anding=null; render(); return; }
-  if(el.dataset.drawer){ if(el.dataset.drawer==='resto') S.dResto=!S.dResto; else if(el.dataset.drawer==='rot') S.dRot=!S.dRot; else if(el.dataset.drawer==='evf') S.dEvF=!S.dEvF; else S.dFora=!S.dFora; render(); return; }
+  if(el.dataset.drawer){ if(el.dataset.drawer==='resto') S.dResto=!S.dResto; else if(el.dataset.drawer==='rot') S.dRot=!S.dRot; else if(el.dataset.drawer==='evf') S.dEvF=!S.dEvF; else if(el.dataset.drawer==='fup') S.dFup=!S.dFup; else S.dFora=!S.dFora; render(); return; }
   if(el.dataset.evok){
     var ek=el.dataset.evok;
     if(E.evt[ek] && E.evt[ek].s==='feito') delete E.evt[ek];
@@ -735,6 +784,11 @@ document.addEventListener('click', function(ev){
   if(el.dataset.foco){
     var fk=el.dataset.foco;
     if(E.foco[fk]===true) E.foco[fk]=false; else E.foco[fk]=true;
+    persist(); render(); return;
+  }
+  if(el.dataset.radar){
+    var rk=el.dataset.radar;
+    if(E.radar[rk]===true) E.radar[rk]=false; else E.radar[rk]=true;
     persist(); render(); return;
   }
   if(el.dataset.espoff){
