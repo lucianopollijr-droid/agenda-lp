@@ -119,6 +119,8 @@ function setMark(t,st,mot,quando){
   var k=slug(t);
   if(st==='aberto') delete E.marks[k];
   else E.marks[k]={s:st,m:mot||'',ate:quando||'',d:iso(new Date())};
+  /* mandar para "em andamento" tira do foco e do radar, senao o item nao desce */
+  if(st==='andamento' || st==='esperando'){ delete E.foco[k]; delete E.radar[k]; }
   S.pushing=null; S.anding=null; persist(); render();
 }
 function myList(){ return D.minhas.concat(E.extra); }
@@ -134,42 +136,59 @@ function setEsp(t,obj){
   S.espando=null; persist(); render();
 }
 function espRow(x){
-  var sl=slug(x.titulo), st=espOf(x.titulo), feito=!!st.feito;
+  var sl=slug(x.titulo), st=espOf(x.titulo), feito=!!st.feito, open=(S.open==='esp-'+sl);
   var prazoIgual=null;
   D.prazos.forEach(function(p){ if(slug(p.titulo)===sl) prazoIgual=p; });
-  return '<div class="trow"><div class="tinner">'+
-    '<span class="box'+(feito?' feito':' and')+'" data-espok="'+sl+'">'+(feito?'✓':'◐')+'</span><div style="flex:1">'+
-    '<div class="ttitle'+(feito?' done':'')+'">'+esc(x.titulo)+(x.__meu?' <span class="mine">sua</span>':'')+'</div>'+
-    (x.detalhe?'<div class="tsub">'+esc(x.detalhe)+'</div>':'')+
+  var head='<div class="crow'+(open?' open':'')+'">'+
+    '<span class="cbox'+(feito?' feito':' and')+'" data-expand="esp-'+sl+'">'+(feito?'✓':'◐')+'</span>'+
+    '<div class="cmain" data-expand="esp-'+sl+'">'+
+      '<div class="ctitle'+(feito?' done':'')+'">'+esc(x.titulo)+(x.__meu?' <span class="mine">sua</span>':'')+'</div>'+
+      '<div class="cbadges"><span class="cbadge green">'+(feito?'voltou':'esperando'+(x.quem?' · '+esc(x.quem):''))+'</span></div>'+
+    '</div><span class="cchev'+(open?' open':'')+'" data-expand="esp-'+sl+'">\u203a</span></div>';
+  if(!open) return '<div class="ci">'+head+'</div>';
+  var det='<div class="cdetail">'+
     (st.m?'<div class="tmot">Sua anotação · '+esc(st.m)+'</div>':'')+
-    (x.quem?'<div class="tmot">Esperando · '+esc(x.quem)+'</div>':'')+
+    (x.detalhe?'<div class="tsub">'+esc(x.detalhe)+'</div>':'')+
     (prazoIgual?'<div class="tmot">Também está em Prazos, vencendo '+esc(fmtBr(prazoIgual.vence))+'</div>':'')+
     '<div class="tmeta">'+
       '<button class="ghost" data-espnote="'+sl+'">'+(st.m?'mudar anotação':'anotar')+'</button>'+
+      '<button class="ghost" data-espok="'+sl+'">'+(feito?'ainda estou esperando':'voltou, pode fechar')+'</button>'+
       (x.__meu?'<button class="ghost" data-espdel="'+esc(x.titulo)+'">apagar</button>':'')+
     '</div>'+
     (S.espando===sl?'<div class="inline"><input class="field" id="espfield" placeholder="Em que pé está? De quem você está esperando?" value="'+esc(st.m||'')+'">'+
       '<button class="gold" data-espsave="'+sl+'">Ok</button></div>':'')+
-    '</div></div></div>';
+    '</div>';
+  return '<div class="ci open">'+head+det+'</div>';
 }
 
 function paradaRow(t){
-  var sl=slug(t.titulo), m=markOf(t.titulo)||{}, c=cat(t.categoria), extra=!!t.__extra;
-  return '<div class="trow"><div class="tinner">'+
-    '<span class="box wait" data-toggle="'+sl+'">⋯</span><div style="flex:1">'+
-    '<div class="ttitle">'+esc(t.titulo)+(extra?' <span class="mine">sua</span>':'')+'</div>'+
-    (t.detalhe?'<div class="tsub">'+esc(t.detalhe)+'</div>':'')+
+  var sl=slug(t.titulo), m=markOf(t.titulo)||{}, c=cat(t.categoria), extra=!!t.__extra, open=(S.open===sl);
+  /* o circulo aqui e SO sinal de estado, nao botao. Concluir fica no detalhe, escrito. */
+  var tags='<span class="cbadge green">em andamento</span>'+
+    (t.critico?'<span class="cbadge red">'+esc(t.selo||'TRAVA UM PRAZO')+'</span>':'');
+  var head='<div class="crow'+(open?' open':'')+'">'+
+    '<span class="cbox and" data-expand="'+sl+'" title="em andamento">◐</span>'+
+    '<div class="cmain" data-expand="'+sl+'">'+
+      '<div class="ctitle"><span class="cdot" style="background:'+c[1]+'"></span>'+
+      esc(t.titulo)+(extra?' <span class="mine">sua</span>':'')+'</div>'+
+      '<div class="cbadges">'+tags+'</div>'+
+    '</div><span class="cchev'+(open?' open':'')+'" data-expand="'+sl+'">\u203a</span></div>';
+  if(!open) return '<div class="ci">'+head+'</div>';
+  var det='<div class="cdetail">'+
     '<div class="tmot">'+esc(m.m||'não depende de você agora')+'</div>'+
+    (t.detalhe?'<div class="tsub">'+esc(t.detalhe)+'</div>':'')+
     '<div class="tmeta"><div class="catline" style="margin-top:0"><span class="dot" style="background:'+c[1]+'"></span>'+
     '<span class="catlabel" style="color:'+c[1]+'">'+c[0]+'</span></div>'+
-    (t.critico?'<span class="badge" style="border-color:#9A3A31;color:#9A3A31">'+esc(t.selo||'TRAVA UM PRAZO')+'</span>':'')+
     '<button class="ghost" data-esp="'+sl+'">mudar anotação</button>'+
-    '<button class="ghost" data-espoff="'+sl+'">trazer para as tarefas</button>'+
-    '<button class="ghost" data-toggle="'+sl+'">concluir</button>'+
+    '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
+    '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>'+
+    '<button class="ghost" data-espoff="'+sl+'">voltar para as tarefas</button>'+
+    '<button class="ghost" data-toggle="'+sl+'">concluir e tirar do dia</button>'+
     '</div>'+
     (S.esperandoT===sl?'<div class="inline"><input class="field" id="espTfield" placeholder="Em que pé está? Depende de quem?" value="'+esc(m.m||'')+'">'+
       '<button class="gold" data-esptsave="'+sl+'">Ok</button></div>':'')+
-    '</div></div></div>';
+    '</div>';
+  return '<div class="ci open">'+head+det+'</div>';
 }
 
 /* ---------- prazos ---------- */
@@ -198,7 +217,7 @@ function deadlines(incluirResolvidos){
       days: over?Math.abs(n):(n===0?'hoje':n),
       unit: over?(Math.abs(n)===1?'dia atrás':'dias atrás'):(n===0?'vence':(n===1?'dia':'dias')),
       badge: tratando?('EM TRATAMENTO · '+(over?'VENCEU ':'VENCE ')+fmtBr(vence)):(over?'ATRASADO':(n===0?'VENCE HOJE':(n===1?'PRAZO · AMANHÃ':(aud?'AUDIÊNCIA EM '+n+' DIAS':'EM '+n+' DIAS')))),
-      color: tratando?'#2F6259':((urg||over)?'#9A3A31':'#A9853F'),
+      color: tratando?'#42506A':((urg||over)?'#9A3A31':'#A9853F'),
       tcolor: tratando?'#16140E':((urg||over)?'#9A3A31':'#16140E')
     });
   });
@@ -245,9 +264,9 @@ function taskRow(t, amanha, ctx){
     '<button class="ghost" data-push="'+sl+'">'+(st==='empurrado'?'reabrir':'empurrar')+'</button>'+
     (parado(m)?'<button class="ghost" data-esp="'+sl+'">mudar anotação</button>'+
        '<button class="ghost" data-espoff="'+sl+'">trazer para as tarefas</button>'
-      :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>'+
-       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
-       '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>')+
+      :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>')+
+    '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
+    '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>'+
     (extra?'<button class="ghost" data-del="'+esc(t.titulo)+'">apagar</button>':'')+
     '</div>'+
     (S.pushing===sl?'<div class="inline"><input class="field" id="pushfield" placeholder="Por que ficou para depois?">'+
@@ -296,9 +315,9 @@ function taskRowC(t, amanha, ctx){
     '<button class="ghost" data-push="'+sl+'">'+(st==='empurrado'?'reabrir':'empurrar')+'</button>'+
     (parado(m)?'<button class="ghost" data-esp="'+sl+'">mudar anotação</button>'+
        '<button class="ghost" data-espoff="'+sl+'">trazer para as tarefas</button>'
-      :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>'+
-       '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
-       '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>')+
+      :'<button class="ghost" data-esp="'+sl+'">não depende de mim agora</button>')+
+    '<button class="ghost" data-foco="'+sl+'">'+(E.foco[sl]===true?'tirar do foco':'pôr no foco')+'</button>'+
+    '<button class="ghost" data-radar="'+sl+'">'+(E.radar[sl]===true?'tirar do radar':'pôr no radar')+'</button>'+
     (extra?'<button class="ghost" data-del="'+esc(t.titulo)+'">apagar</button>':'')+
     '</div>'+
     (S.pushing===sl?'<div class="inline"><input class="field" id="pushfield" placeholder="Por que ficou para depois?">'+
@@ -333,9 +352,12 @@ function viewHoje(){
     /* acompanhamento perpetuo dele: gaveta propria no fim, fora de tudo */
     if(t.tipo==='rotina'){ rotinas.push(t); return; }
     /* critica fica sempre em "Precisa de voce", mesmo parada ou empurrada */
-    if(t.critico){ my.push(t); return; }
-    /* parado = em andamento / nao depende de voce agora: bloco unico */
+    /* parado = em andamento / nao depende de voce agora: bloco unico.
+       Vem ANTES do teste de critico, de proposito: ele quer poder jogar qualquer
+       item do foco ou do radar para "Em andamento", inclusive os criticos. O selo
+       TRAVA UM PRAZO viaja junto, entao o alarme nao se perde. */
     if(parado(m)){ andamento.push(t); return; }
+    if(t.critico){ my.push(t); return; }
     var volta=(m && m.s==='empurrado' && m.ate)?m.ate:'';
     var quando=t.quando||'';
     var espera = volta>quando ? volta : quando;
@@ -351,8 +373,7 @@ function viewHoje(){
   /* tarefa critica sobe para "Precisa de voce" e NAO se repete em "Minhas tarefas" */
   var criticas=my.filter(function(t){ return t.critico; });
   my=my.filter(function(t){ return !t.critico; });
-  var critAnd=criticas.filter(function(t){ return parado(markOf(t.titulo)); });
-  criticas=criticas.filter(function(t){ return !parado(markOf(t.titulo)); });
+
   function porPrio(a,b){ return (a.prio||2)-(b.prio||2); }
   my=my.slice().sort(porPrio); fups=fups.slice().sort(porPrio);
   function porEspera(a,b){ return String(a.__espera).localeCompare(String(b.__espera)); }
@@ -364,7 +385,7 @@ function viewHoje(){
   }
 
   var feitas=0, empurradas=[], abertas=0;
-  var contaveis=criticas.concat(critAnd).concat(my);
+  var contaveis=criticas.concat(my);
   contaveis.forEach(function(t){ var st=stateOf(t.titulo); if(st==='feito')feitas++; else if(st==='empurrado')empurradas.push(t); else if(!parado(markOf(t.titulo)))abertas++; });
   var fupAbertos=fups.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
   var acompAbertos=D.acomp.filter(function(t){return stateOf(t.titulo)!=='feito';}).length;
@@ -425,10 +446,10 @@ function viewHoje(){
   /* prazo que ele subiu para o foco sai dos outros blocos, para nao aparecer duas vezes */
   var focoPz=dl.filter(function(d){return E.foco['pz-'+slug(d.titulo)]===true;});
   var pzNoFoco={}; focoPz.forEach(function(d){ pzNoFoco[slug(d.titulo)]=1; });
+  var pzTratTotal=pzTrat.length;
   pzTrat=pzTrat.filter(function(d){return !pzNoFoco[slug(d.titulo)];});
   urg=urg.filter(function(d){return !pzNoFoco[slug(d.titulo)];});
   criticas=criticas.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
-  critAnd=critAnd.filter(function(t){ return stateOf(t.titulo)!=='feito'; });
   /* FOCO DO DIA + resto recolhido.
      Se ELE marcou foco, a lista e dele e eu NAO acrescento nada, nem quando ele conclui tudo:
      concluir item do foco nao abre vaga. So completo ate 6 quando nao ha marcacao nenhuma dele. */
@@ -436,24 +457,28 @@ function viewHoje(){
      nem quando a lista esta vazia. O que sobe aqui e so o que ele marcou com
      "por no foco", venha de onde vier: minhas tarefas, Precisa de voce,
      follow ups ou acompanhamentos meus. */
-  var focoPool=my.concat(criticas).concat(critAnd).concat(fups).concat(rotinas);
+  /* o que esta em andamento tambem pode subir, se ELE mandar. Descer continua
+     automatico: marcar "nao depende de mim agora" limpa o foco e o radar. */
+  var andTotal=andamento.length;
+  var focoPool=my.concat(criticas).concat(fups).concat(rotinas).concat(andamento);
   var focoList=focoPool.filter(function(t){return E.foco[slug(t.titulo)]===true;});
   var noFoco={};
   focoList.forEach(function(t){ noFoco[slug(t.titulo)]=1; });
   function foraDoFoco(t){ return !noFoco[slug(t.titulo)]; }
   criticas=criticas.filter(foraDoFoco);
-  critAnd=critAnd.filter(foraDoFoco);
   fups=fups.filter(foraDoFoco);
   rotinas=rotinas.filter(foraDoFoco);
+  andamento=andamento.filter(foraDoFoco);
   /* RADAR DELE: tarefa que ele quer a vista sem ser foco do dia. Sobe para "No radar"
      sem selo de atraso e sai da lista de origem, para nao aparecer duas vezes. */
-  var radarList=my.concat(fups).concat(rotinas).filter(function(t){
+  var radarList=my.concat(fups).concat(rotinas).concat(andamento).filter(function(t){
     return E.radar[slug(t.titulo)]===true && focoList.indexOf(t)<0;
   });
   var noRadar={}; radarList.forEach(function(t){ noRadar[slug(t.titulo)]=1; });
   function foraDoRadar(t){ return !noRadar[slug(t.titulo)]; }
   fups=fups.filter(foraDoRadar);
   rotinas=rotinas.filter(foraDoRadar);
+  andamento=andamento.filter(foraDoRadar);
   /* concluidas dele descem para o fim do bloco, sem sair dele */
   focoList=focoList.slice().sort(function(a,b){
     return (stateOf(a.titulo)==='feito'?1:0)-(stateOf(b.titulo)==='feito'?1:0);
@@ -476,17 +501,12 @@ function viewHoje(){
   /* o antigo "Precisa de voce" virou DOIS blocos: o que aperta agora e o que esta chegando */
   var urgAgora=urg.filter(function(d){return d.sort<=2;});
   var urgDepois=urg.filter(function(d){return d.sort>2;});
-  if(urgAgora.length||criticas.length||critAnd.length||radarList.length){
+  if(urgAgora.length||criticas.length||radarList.length){
     h+='<div class="block needyou"><div class="shead"><span class="tick red"></span><h2>No radar</h2></div>'+
       '<div class="empty" style="padding-bottom:4px">Atrasado, vence hoje ou amanhã, as peças suas que travam um prazo e o que você subiu para cá.</div>';
     criticas.forEach(function(t){ h+=taskRowC(t,amanha,'critica'); });
     radarList.forEach(function(t){ h+=taskRowC(t,amanha,'radar'); });
     urgAgora.forEach(function(d){ h+=prazoRow(d,true); });
-    if(critAnd.length){
-      h+='<div class="subhead">Aqui, mas já em andamento</div>'+
-        '<div class="empty" style="padding-bottom:4px">Já começaram e não dependem de você agora, mas travam um prazo, então seguem à vista.</div>';
-      critAnd.forEach(function(t){ h+=taskRowC(t,amanha,'critica'); });
-    }
     h+='</div>';
   }
   if(urgDepois.length){
@@ -521,11 +541,20 @@ function viewHoje(){
   var espAbertos=esp.filter(function(x){return !espOf(x.titulo).feito && !jaMostrado[slug(x.titulo)];});
   var totalPar=pzTrat.length+andamento.length+espAbertos.length;
   h+='<div class="block"><div class="shead"><span class="tick"></span><h2>Em andamento</h2></div>'+
-    '<div class="empty" style="padding-bottom:4px">Não pede nada de você agora. São assuntos que estão correndo e hoje não têm passo seu, ou já saíram da sua mão, ou dependem de outra pessoa. Não contam como tarefa aberta. Quando voltar a ter algo a fazer, toque em "trazer para as tarefas".</div>';
+    '<div class="empty" style="padding-bottom:4px">Não pede nada de você agora. Está tudo correndo, só que na mão de outra pessoa. Não contam como tarefa aberta. Toque para abrir e ler sua anotação, e use "voltar para as tarefas" quando houver passo seu de novo.</div>';
   if(!totalPar) h+='<div class="empty">Nada parado no momento.</div>';
-  pzTrat.forEach(function(d){ h+=prazoRow(d,true); });
-  andamento.forEach(function(t){ h+=paradaRow(t); });
-  espAbertos.forEach(function(x){ h+=espRow(x); });
+  if(andamento.length){
+    h+='<div class="subhead" style="color:#2F6259">Saíram da sua mão</div>';
+    andamento.forEach(function(t){ h+=paradaRow(t); });
+  }
+  if(pzTrat.length){
+    h+='<div class="subhead" style="color:#42506A">Prazos que você está tratando</div>';
+    pzTrat.forEach(function(d){ h+=prazoRow(d,true); });
+  }
+  if(espAbertos.length){
+    h+='<div class="subhead" style="color:#8B8879">Esperando alguém</div>';
+    espAbertos.forEach(function(x){ h+=espRow(x); });
+  }
   var espFeitos=esp.filter(function(x){return espOf(x.titulo).feito;});
   if(espFeitos.length){
     h+='<div class="empty" style="padding-top:10px;padding-bottom:2px">Voltaram</div>';
@@ -568,8 +597,8 @@ function viewHoje(){
   h+='<div class="card"><div class="shead" style="margin-bottom:12px"><span class="tick ink"></span><h2>Fechamento do dia</h2></div><div class="closing">'+
     '<div><div class="cbig" style="color:#A9853F">'+feitas+'</div><div class="csml">feitas</div></div>'+
     '<div><div class="cbig" style="color:#9A3A31">'+(empurradas.length+adiadas.length+fupsDepois.filter(function(t){return !t.__agendada;}).length)+'</div><div class="csml">empurradas</div></div>'+
-    '<div><div class="cbig" style="color:#2F6259">'+andamento.length+'</div><div class="csml">em andamento</div></div>'+
-    '<div><div class="cbig" style="color:#42506A">'+pzTrat.length+'</div><div class="csml">esperando</div></div>'+
+    '<div><div class="cbig" style="color:#2F6259">'+andTotal+'</div><div class="csml">em andamento</div></div>'+
+    '<div><div class="cbig" style="color:#42506A">'+pzTratTotal+'</div><div class="csml">esperando</div></div>'+
     '<div><div class="cbig" style="color:#16140E">'+abertas+'</div><div class="csml">abertas</div></div></div>';
   var todasEmpurradas=empurradas.concat(adiadas, fupsDepois.filter(function(t){return !t.__agendada;}));
   if(todasEmpurradas.length||andamento.length){
@@ -733,7 +762,7 @@ function prazoFromSlug(sl){
 }
 
 document.addEventListener('click', function(ev){
-  var el=ev.target.closest('[data-tab],[data-expand],[data-drawer],[data-toggle],[data-push],[data-pushsave],[data-and],[data-andsave],[data-del],[data-pzok],[data-pzmove],[data-pzsave],[data-pztrat],[data-pztratsave],[data-pzundo],[data-evok],[data-espok],[data-espnote],[data-espsave],[data-espdel],[data-esp],[data-esptsave],[data-espoff],[data-foco],[data-delnote],#addtask,#addesp,#savenote');
+  var el=ev.target.closest('[data-tab],[data-expand],[data-drawer],[data-toggle],[data-push],[data-pushsave],[data-and],[data-andsave],[data-del],[data-pzok],[data-pzmove],[data-pzsave],[data-pztrat],[data-pztratsave],[data-pzundo],[data-evok],[data-espok],[data-espnote],[data-espsave],[data-espdel],[data-esp],[data-esptsave],[data-espoff],[data-foco],[data-radar],[data-delnote],#addtask,#addesp,#savenote');
   if(!el) return;
   var t;
   if(el.dataset.tab){ S.tab=el.dataset.tab; render(); return; }
@@ -842,6 +871,7 @@ document.addEventListener('click', function(ev){
     var pt2=prazoFromSlug(el.dataset.pztratsave); if(!pt2) return;
     var ct2=pzOf(pt2.titulo)||{}, ftm=document.getElementById('pztratmot');
     ct2.s='tratando'; ct2.ag=ftm?ftm.value.trim():''; ct2.d=iso(new Date());
+    delete E.foco['pz-'+slug(pt2.titulo)];
     setPrazo(pt2.titulo,ct2); return;
   }
   if(el.dataset.pzsave){
